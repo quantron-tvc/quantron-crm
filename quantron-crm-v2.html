@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Quantron CRM</title>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <style>
   :root {
     --bg:      #f5f4f1;
@@ -175,15 +176,12 @@
 <body>
 
 <!-- ═══════════════════════════════════════════════════
-     CONFIG — update SP_SITE before uploading to SharePoint
+     CONFIG — Supabase
 ═══════════════════════════════════════════════════════ -->
 <script>
-const SP_SITE = 'https://quantronnet.sharepoint.com/sites/SalesCRM';
-const LISTS = {
-  deals:    'Deals',
-  accounts: 'Accounts',
-  activity: 'ActivityLog'
-};
+const SUPABASE_URL     = 'https://zhomsfsxmzuhhgunspop.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inpob21zZnN4bXp1aGhndW5zcG9wIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ4NzIzNzIsImV4cCI6MjA5MDQ0ODM3Mn0.04bMdpbm65wSLLGSaTj2DBmRSwcIAx20-O3sni-ntRQ';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // ── Quantron product portfolio from quantron.com ──────────────
 const PRODUCTS = [
@@ -374,6 +372,7 @@ const PRODUCT_COLORS = {
         <span id="sync-label">Loading…</span>
       </div>
       <button class="btn btn-ghost" onclick="loadAll()">↻ Refresh</button>
+      <button class="btn btn-ghost" onclick="openLogModal()">+ Log Activity</button>
       <button class="btn btn-primary" onclick="openDealModal()">+ New Deal</button>
     </div>
   </div>
@@ -558,7 +557,8 @@ const PRODUCT_COLORS = {
       </div>
       <div class="form-row">
         <label>Account / Company</label>
-        <input id="f-company" type="text" placeholder="FleetPro GmbH">
+        <input id="f-company" type="text" placeholder="FleetPro GmbH" list="account-datalist" autocomplete="off">
+        <datalist id="account-datalist"></datalist>
       </div>
     </div>
 
@@ -622,7 +622,7 @@ const PRODUCT_COLORS = {
     </div>
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="closeDealModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveDeal()">Save to SharePoint</button>
+      <button class="btn btn-primary" onclick="saveDeal()">Save Deal</button>
     </div>
   </div>
 </div>
@@ -691,15 +691,47 @@ const PRODUCT_COLORS = {
 
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="closeAccountModal()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveAccount()">Save to SharePoint</button>
+      <button class="btn btn-primary" onclick="saveAccount()">Save Account</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── LOG ACTIVITY MODAL ──────────────────────────────────────── -->
+<div class="modal-bg" id="log-modal">
+  <div class="modal" style="width:420px;">
+    <h3>Log Activity</h3>
+    <div class="form-2col">
+      <div class="form-row">
+        <label>Type</label>
+        <select id="l-type">
+          <option>Note</option><option>Email</option>
+          <option>Call</option><option>Meeting</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Related Deal (optional)</label>
+        <input id="l-deal" type="text" list="deal-datalist" placeholder="Deal name…" autocomplete="off">
+        <datalist id="deal-datalist"></datalist>
+      </div>
+    </div>
+    <div class="form-row">
+      <label>Description</label>
+      <input id="l-title" type="text" placeholder="Called re: proposal feedback">
+    </div>
+    <div class="form-row">
+      <label>Notes</label>
+      <textarea id="l-notes" rows="2" placeholder="Key points, outcomes…"></textarea>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeLogModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveActivity()">Log Activity</button>
     </div>
   </div>
 </div>
 
 <script>
 /* ═══════════════════════════════════════════════════════════════
-   DATA LAYER — SharePoint REST API (works inside SharePoint with
-   no extra auth; uses the logged-in M365 session automatically)
+   DATA LAYER — Supabase
 ═══════════════════════════════════════════════════════════════ */
 
 let _deals    = [];
@@ -742,30 +774,21 @@ function populateDropdowns() {
   });
 }
 
-/* ── SharePoint fetch / post ──────────────────────────────────── */
-async function spGet(list, select='*', filter='', orderby='Modified desc', top=500) {
-  let url = `${SP_SITE}/_api/web/lists/getbytitle('${list}')/items?$select=${select}&$top=${top}&$orderby=${orderby}`;
-  if (filter) url += `&$filter=${filter}`;
+/* ── Supabase helpers ─────────────────────────────────────────── */
+async function sbSelect(table, columns='*', { order, limit } = {}) {
   try {
-    const r = await fetch(url, { headers: { Accept: 'application/json;odata=nometadata' } });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return (await r.json()).value || [];
-  } catch(e) {
-    console.warn(`SharePoint fetch failed for ${list}:`, e);
-    return [];
-  }
+    let q = sb.from(table).select(columns);
+    if (order) q = q.order(order.col, { ascending: order.asc ?? false });
+    if (limit) q = q.limit(limit);
+    const { data, error } = await q;
+    if (error) throw error;
+    return data || [];
+  } catch(e) { console.warn(`Supabase select failed on ${table}:`, e); return []; }
 }
-
-async function spPost(list, body) {
-  const dRes = await fetch(`${SP_SITE}/_api/contextinfo`, { method:'POST', headers:{ Accept:'application/json;odata=nometadata' } });
-  const digest = (await dRes.json()).FormDigestValue;
-  const r = await fetch(`${SP_SITE}/_api/web/lists/getbytitle('${list}')/items`, {
-    method: 'POST',
-    headers: { Accept:'application/json;odata=nometadata', 'Content-Type':'application/json;odata=nometadata', 'X-RequestDigest':digest },
-    body: JSON.stringify(body)
-  });
-  if (!r.ok) throw new Error(await r.text());
-  return r.json();
+async function sbInsert(table, row) {
+  const { data, error } = await sb.from(table).insert(row).select().single();
+  if (error) throw error;
+  return data;
 }
 
 /* ── Load all ─────────────────────────────────────────────────── */
@@ -773,15 +796,16 @@ async function loadAll() {
   setSyncState('loading','Syncing…');
   try {
     [_deals, _accounts, _activity] = await Promise.all([
-      spGet(LISTS.deals,    'Title,Company,Stage,Product,Region,Value,CloseDate,Owner,Units,NextAction,NextActionDate,Notes'),
-      spGet(LISTS.accounts, 'Title,Segment,Region,Status,Owner,Contact,ProductsInterest,FleetSize'),
-      spGet(LISTS.activity, 'Title,ActivityType,RelatedDeal,Notes,Created', '', 'Created desc', 50)
+      sbSelect('deals', 'id,title,company,account_id,stage,product,region,value,close_date,owner,units,next_action,next_action_date,notes', { order:{col:'created_at',asc:false} }),
+      sbSelect('accounts', 'id,title,segment,region,status,owner,contact,products_interest,fleet_size', { order:{col:'title',asc:true} }),
+      sbSelect('activity_log', 'id,title,activity_type,related_deal,deal_id,account_id,notes,created_at', { order:{col:'created_at',asc:false}, limit:50 })
     ]);
     renderAll();
     populateOwnerFilter();
+    rebuildDatalists();
     setSyncState('ok', `Synced ${new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}`);
   } catch(e) {
-    setSyncState('error','Sync failed — check SP_SITE config');
+    setSyncState('error','Sync failed — check Supabase config');
   }
 }
 
@@ -799,21 +823,28 @@ function renderAll() {
 function populateOwnerFilter() {
   const sel = document.getElementById('filter-owner');
   const existing = [...sel.options].map(o=>o.value);
-  const owners = [...new Set(_deals.map(d=>d.Owner).filter(Boolean))];
+  const owners = [...new Set(_deals.map(d=>d.owner).filter(Boolean))];
   owners.forEach(o => { if (!existing.includes(o)) { const opt = document.createElement('option'); opt.value=opt.textContent=o; sel.appendChild(opt); }});
+}
+
+function rebuildDatalists() {
+  const ad = document.getElementById('account-datalist');
+  ad.innerHTML = _accounts.map(a=>`<option value="${esc(a.title)}">`).join('');
+  const dd = document.getElementById('deal-datalist');
+  dd.innerHTML = _deals.map(d=>`<option value="${esc(d.title)}">`).join('');
 }
 
 /* ── KPIs ─────────────────────────────────────────────────────── */
 function renderKPIs() {
   const open = openDeals();
-  const pipe = open.reduce((s,d)=>s+(parseFloat(d.Value)||0),0);
+  const pipe = open.reduce((s,d)=>s+(parseFloat(d.value)||0),0);
   document.getElementById('kpi-pipeline').textContent = fmtEur(pipe);
   document.getElementById('kpi-deals').textContent    = open.length;
   document.getElementById('kpi-accounts').textContent = _accounts.length;
-  document.getElementById('kpi-closing').textContent  = open.filter(d=>d.Stage==='Closing').length;
+  document.getElementById('kpi-closing').textContent  = open.filter(d=>d.stage==='Closing').length;
 }
 
-function openDeals() { return _deals.filter(d=>d.Stage!=='Won'&&d.Stage!=='Lost'); }
+function openDeals() { return _deals.filter(d=>d.stage!=='Won'&&d.stage!=='Lost'); }
 
 /* ── Actions due this week ────────────────────────────────────── */
 function renderActionsDue() {
@@ -822,8 +853,8 @@ function renderActionsDue() {
   const weekEnd = new Date(now); weekEnd.setDate(now.getDate() + 7);
 
   const due = openDeals()
-    .filter(d => d.NextAction && d.NextActionDate)
-    .map(d => ({ ...d, _nd: new Date(d.NextActionDate) }))
+    .filter(d => d.next_action && d.next_action_date)
+    .map(d => ({ ...d, _nd: new Date(d.next_action_date) }))
     .filter(d => d._nd <= weekEnd)
     .sort((a,b) => a._nd - b._nd);
 
@@ -843,18 +874,18 @@ function renderActionsDue() {
       : dayDiff === 0
         ? `<span style="color:var(--warn);font-weight:500;">Today</span>`
         : `<span style="color:var(--muted);">in ${dayDiff}d</span>`;
-    const stageCol = STAGE_COLORS[d.Stage] || '#888';
+    const stageCol = STAGE_COLORS[d.stage] || '#888';
     return `<div style="display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--border);">
       <div style="width:3px;height:36px;border-radius:2px;background:${isOverdue?'var(--danger)':stageCol};flex-shrink:0;"></div>
       <div style="flex:1;min-width:0;">
-        <div style="font-size:12px;font-weight:500;color:var(--text);margin-bottom:2px;">${esc(d.NextAction)}</div>
-        <div style="font-size:11px;color:var(--muted);">${esc(d.Title)} · ${esc(d.Company||'')} · <span style="color:var(--accent2)">${esc(d.Stage)}</span></div>
+        <div style="font-size:12px;font-weight:500;color:var(--text);margin-bottom:2px;">${esc(d.next_action)}</div>
+        <div style="font-size:11px;color:var(--muted);">${esc(d.title)} · ${esc(d.company||'')} · <span style="color:var(--accent2)">${esc(d.stage)}</span></div>
       </div>
       <div style="text-align:right;flex-shrink:0;">
-        <div style="font-size:11px;font-family:var(--mono);margin-bottom:2px;">${fmtDate(d.NextActionDate)}</div>
+        <div style="font-size:11px;font-family:var(--mono);margin-bottom:2px;">${fmtDate(d.next_action_date)}</div>
         <div style="font-size:10px;">${dayLabel}</div>
       </div>
-      ${d.Owner?`<div style="width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,var(--accent2),var(--accent));color:#fff;font-size:9px;font-weight:600;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${esc(d.Owner.split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase())}</div>`:''}
+      ${d.owner?`<div style="width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,var(--accent2),var(--accent));color:#fff;font-size:9px;font-weight:600;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${esc(d.owner.split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase())}</div>`:''}
     </div>`;
   }).join('');
 
@@ -867,10 +898,10 @@ function renderStageSummary() {
   const open = openDeals();
   if (!open.length) { el.innerHTML='<div class="empty-state">No deals yet.</div>'; return; }
   const active = STAGES.filter(s=>s!=='Won'&&s!=='Lost');
-  const max = Math.max(...active.map(s=>open.filter(d=>d.Stage===s).reduce((sum,d)=>sum+(parseFloat(d.Value)||0),0)),1);
+  const max = Math.max(...active.map(s=>open.filter(d=>d.stage===s).reduce((sum,d)=>sum+(parseFloat(d.value)||0),0)),1);
   el.innerHTML = active.map(stage=>{
-    const ds  = open.filter(d=>d.Stage===stage);
-    const val = ds.reduce((s,d)=>s+(parseFloat(d.Value)||0),0);
+    const ds  = open.filter(d=>d.stage===stage);
+    const val = ds.reduce((s,d)=>s+(parseFloat(d.value)||0),0);
     const pct = Math.max(Math.round((val/max)*100),2);
     const col = STAGE_COLORS[stage]||'#888';
     return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
@@ -888,10 +919,10 @@ function renderStageSummary() {
 /* ── Product summary ──────────────────────────────────────────── */
 function renderProductSummary() {
   const el   = document.getElementById('product-summary');
-  const open = openDeals().filter(d=>d.Product);
+  const open = openDeals().filter(d=>d.product);
   if (!open.length) { el.innerHTML='<div class="empty-state">No product data yet.</div>'; return; }
   const byProduct = {};
-  open.forEach(d=>{ const k=d.Product; if(!byProduct[k]) byProduct[k]={val:0,n:0}; byProduct[k].val+=(parseFloat(d.Value)||0); byProduct[k].n++; });
+  open.forEach(d=>{ const k=d.product; if(!byProduct[k]) byProduct[k]={val:0,n:0}; byProduct[k].val+=(parseFloat(d.value)||0); byProduct[k].n++; });
   const sorted = Object.entries(byProduct).sort((a,b)=>b[1].val-a[1].val);
   const maxVal = Math.max(...sorted.map(([,v])=>v.val),1);
   el.innerHTML = sorted.map(([prod,{val,n}])=>{
@@ -918,9 +949,9 @@ function renderPipeline() {
   const fOwner = document.getElementById('filter-owner').value;
 
   let open = openDeals();
-  if (fProd)  open = open.filter(d=>d.Product===fProd);
-  if (fReg)   open = open.filter(d=>d.Region===fReg);
-  if (fOwner) open = open.filter(d=>d.Owner===fOwner);
+  if (fProd)  open = open.filter(d=>d.product===fProd);
+  if (fReg)   open = open.filter(d=>d.region===fReg);
+  if (fOwner) open = open.filter(d=>d.owner===fOwner);
 
   const active = STAGES.filter(s=>s!=='Won'&&s!=='Lost');
 
@@ -930,23 +961,23 @@ function renderPipeline() {
   }
 
   el.innerHTML = active.map(stage=>{
-    const cards = open.filter(d=>d.Stage===stage);
-    const total = cards.reduce((s,d)=>s+(parseFloat(d.Value)||0),0);
+    const cards = open.filter(d=>d.stage===stage);
+    const total = cards.reduce((s,d)=>s+(parseFloat(d.value)||0),0);
     const col   = STAGE_COLORS[stage]||'#888';
     const cardHtml = cards.length
       ? cards.map(d=>`
           <div class="deal" style="--stage-color:${col}">
-            <div class="deal-name">${esc(d.Title)}</div>
-            <div class="deal-company">${esc(d.Company||'')}</div>
+            <div class="deal-name">${esc(d.title)}</div>
+            <div class="deal-company">${esc(d.company||'')}</div>
             <div class="deal-tags">
-              ${d.Product?`<span class="deal-tag">${esc(d.Product.split('–')[0].trim())}</span>`:''}
-              ${d.Region?`<span class="deal-tag region">${esc(d.Region.split('–')[0].trim())}</span>`:''}
-              ${d.Units?`<span class="deal-tag">${esc(d.Units)} units</span>`:''}
+              ${d.product?`<span class="deal-tag">${esc(d.product.split('–')[0].trim())}</span>`:''}
+              ${d.region?`<span class="deal-tag region">${esc(d.region.split('–')[0].trim())}</span>`:''}
+              ${d.units?`<span class="deal-tag">${esc(d.units)} units</span>`:''}
             </div>
-            ${d.NextAction?`<div style="font-size:10px;color:var(--muted);margin-bottom:5px;padding-top:2px;border-top:1px solid var(--border);line-height:1.3;">→ ${esc(d.NextAction)}${d.NextActionDate?' · '+fmtDate(d.NextActionDate):''}</div>`:''}
+            ${d.next_action?`<div style="font-size:10px;color:var(--muted);margin-bottom:5px;padding-top:2px;border-top:1px solid var(--border);line-height:1.3;">→ ${esc(d.next_action)}${d.next_action_date?' · '+fmtDate(d.next_action_date):''}</div>`:''}
             <div class="deal-footer">
-              <span class="deal-value">${d.Value?fmtEur(d.Value):'—'}</span>
-              <span class="deal-date">${d.CloseDate?fmtDate(d.CloseDate):''}</span>
+              <span class="deal-value">${d.value?fmtEur(d.value):'—'}</span>
+              <span class="deal-date">${d.close_date?fmtDate(d.close_date):''}</span>
             </div>
           </div>`).join('')
       : '<div style="padding:10px;font-size:11px;color:var(--muted);text-align:center;">empty</div>';
@@ -974,44 +1005,47 @@ function renderAccounts(search='') {
   const open = openDeals();
 
   let rows = _accounts;
-  if (search) rows = rows.filter(a=>(a.Title||'').toLowerCase().includes(search.toLowerCase())||(a.Segment||'').toLowerCase().includes(search.toLowerCase()));
-  if (seg)    rows = rows.filter(a=>a.Segment===seg);
-  if (reg)    rows = rows.filter(a=>a.Region===reg);
+  if (search) rows = rows.filter(a=>(a.title||'').toLowerCase().includes(search.toLowerCase())||(a.segment||'').toLowerCase().includes(search.toLowerCase()));
+  if (seg)    rows = rows.filter(a=>a.segment===seg);
+  if (reg)    rows = rows.filter(a=>a.region===reg);
 
   if (!rows.length) { el.innerHTML='<tr><td colspan="8" class="empty-state">No accounts found.</td></tr>'; return; }
 
   el.innerHTML = rows.map(a=>{
-    const aDeals = open.filter(d=>(d.Company||'').toLowerCase()===(a.Title||'').toLowerCase());
-    const aVal   = aDeals.reduce((s,d)=>s+(parseFloat(d.Value)||0),0);
-    const sc     = {Active:'pill-active',Prospect:'pill-prospect',Hot:'pill-hot',Inactive:'pill-inactive'}[a.Status]||'pill-prospect';
-    const init   = (a.Title||'?').split(' ').slice(0,2).map(w=>w[0]).join('').toUpperCase();
-    const hue    = Math.abs(hashStr(a.Title||''))%360;
-    const prods  = (a.ProductsInterest||'').split(';').filter(Boolean);
+    const aDeals = open.filter(d=>
+      (d.account_id && d.account_id===a.id) ||
+      (!d.account_id && (d.company||'').toLowerCase()===(a.title||'').toLowerCase())
+    );
+    const aVal   = aDeals.reduce((s,d)=>s+(parseFloat(d.value)||0),0);
+    const sc     = {Active:'pill-active',Prospect:'pill-prospect',Hot:'pill-hot',Inactive:'pill-inactive'}[a.status]||'pill-prospect';
+    const init   = (a.title||'?').split(' ').slice(0,2).map(w=>w[0]).join('').toUpperCase();
+    const hue    = Math.abs(hashStr(a.title||''))%360;
+    const prods  = (a.products_interest||'').split(';').filter(Boolean);
     return `<tr>
       <td>
         <div style="display:flex;align-items:center;gap:10px;">
           <div style="width:28px;height:28px;border-radius:6px;background:hsl(${hue},40%,88%);color:hsl(${hue},50%,30%);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0;">${init}</div>
-          <span style="font-weight:500;color:var(--text)">${esc(a.Title)}</span>
+          <span style="font-weight:500;color:var(--text)">${esc(a.title)}</span>
         </div>
       </td>
-      <td style="color:var(--muted);font-size:12px;">${esc(a.Segment||'—')}</td>
-      <td><span class="tag-region" style="font-size:10px;">${esc((a.Region||'—').split('–')[0].trim())}</span></td>
-      <td><span class="pill ${sc}">${esc(a.Status||'Prospect')}</span></td>
-      <td style="font-family:var(--mono);font-size:12px;color:var(--muted);">${a.FleetSize?a.FleetSize+' veh':'—'}</td>
+      <td style="color:var(--muted);font-size:12px;">${esc(a.segment||'—')}</td>
+      <td><span class="tag-region" style="font-size:10px;">${esc((a.region||'—').split('–')[0].trim())}</span></td>
+      <td><span class="pill ${sc}">${esc(a.status||'Prospect')}</span></td>
+      <td style="font-family:var(--mono);font-size:12px;color:var(--muted);">${a.fleet_size?a.fleet_size+' veh':'—'}</td>
       <td style="max-width:180px;">
         ${prods.slice(0,2).map(p=>`<span class="tag-product" style="margin-right:3px;display:inline-block;margin-bottom:2px;">${esc(p.split('–')[0].trim())}</span>`).join('')}
         ${prods.length>2?`<span style="font-size:10px;color:var(--muted);">+${prods.length-2}</span>`:''}
       </td>
       <td style="font-family:var(--mono);font-size:12px;color:var(--accent)">${aDeals.length}</td>
       <td style="font-family:var(--mono);font-size:12px;">${aVal>0?fmtEur(aVal):'—'}</td>
-      <td style="font-size:12px;color:var(--muted)">${esc(a.Owner||'—')}</td>
+      <td style="font-size:12px;color:var(--muted)">${esc(a.owner||'—')}</td>
     </tr>`;
   }).join('');
 }
 
 /* ── Activity ─────────────────────────────────────────────────── */
 async function loadActivity() {
-  _activity = await spGet(LISTS.activity,'Title,ActivityType,RelatedDeal,Notes,Created','','Created desc',30);
+  _activity = await sbSelect('activity_log','id,title,activity_type,related_deal,deal_id,account_id,notes,created_at',{order:{col:'created_at',asc:false},limit:30});
   renderActivity(); renderCalendar();
 }
 
@@ -1021,25 +1055,25 @@ function renderActivity() {
   const typeColor={Email:'#185fa5',Meeting:'#0f6e56',Call:'#854f0b',Note:'#888780'};
   el.innerHTML='<div class="act-list">'+_activity.slice(0,8).map(a=>`
     <div class="act-item">
-      <div class="act-dot" style="background:${typeColor[a.ActivityType]||'#888'}"></div>
+      <div class="act-dot" style="background:${typeColor[a.activity_type]||'#888'}"></div>
       <div class="act-body">
-        <div class="act-main">${esc(a.ActivityType||'Note')} — <strong>${esc(a.RelatedDeal||a.Title||'')}</strong>${a.Notes?' · '+esc(a.Notes.substring(0,60)):''}</div>
-        <div class="act-time">${fmtRelative(a.Created)}</div>
+        <div class="act-main">${esc(a.activity_type||'Note')} — <strong>${esc(a.related_deal||a.title||'')}</strong>${a.notes?' · '+esc(a.notes.substring(0,60)):''}</div>
+        <div class="act-time">${fmtRelative(a.created_at)}</div>
       </div>
     </div>`).join('')+'</div>';
 }
 
 function renderCalendar() {
   const el = document.getElementById('cal-list');
-  const meetings = _activity.filter(a=>a.ActivityType==='Meeting');
-  if (!meetings.length) { el.innerHTML='<div class="empty-state">No meetings logged. Power Automate flow will populate this automatically from Outlook.</div>'; return; }
+  const meetings = _activity.filter(a=>a.activity_type==='Meeting');
+  if (!meetings.length) { el.innerHTML='<div class="empty-state">No meetings logged yet. Use + Log Activity to add meetings.</div>'; return; }
   el.innerHTML = meetings.slice(0,6).map(m=>{
-    const d=new Date(m.Created);
+    const d=new Date(m.created_at);
     return `<div class="cal-item">
       <div class="cal-date"><div class="cal-day">${String(d.getDate()).padStart(2,'0')}</div><div class="cal-mon">${d.toLocaleString('en',{month:'short'})}</div></div>
       <div class="cal-info">
-        <div class="cal-title">${esc(m.RelatedDeal||m.Title||'Meeting')}</div>
-        <div class="cal-sub">${m.Notes?esc(m.Notes.substring(0,80)):''}</div>
+        <div class="cal-title">${esc(m.related_deal||m.title||'Meeting')}</div>
+        <div class="cal-sub">${m.notes?esc(m.notes.substring(0,80)):''}</div>
       </div>
     </div>`;
   }).join('');
@@ -1050,25 +1084,27 @@ async function saveDeal() {
   const name = document.getElementById('f-name').value.trim();
   const comp = document.getElementById('f-company').value.trim();
   if (!name||!comp) { alert('Deal Name and Company are required.'); return; }
+  const matched = _accounts.find(a=>(a.title||'').toLowerCase()===comp.toLowerCase());
   try {
-    await spPost(LISTS.deals, {
-      Title:     name,
-      Company:   comp,
-      Stage:     document.getElementById('f-stage').value,
-      Product:   document.getElementById('f-product').value,
-      Region:    document.getElementById('f-region').value,
-      Value:     parseFloat(document.getElementById('f-value').value)||null,
-      CloseDate: document.getElementById('f-date').value||null,
-      Owner:     document.getElementById('f-owner').value.trim(),
-      Units:          parseInt(document.getElementById('f-units').value)||null,
-      NextAction:     document.getElementById('f-nextaction').value.trim()||null,
-      NextActionDate: document.getElementById('f-nextdate').value||null,
-      Notes:          document.getElementById('f-notes').value.trim()
+    await sbInsert('deals', {
+      title:            name,
+      company:          comp,
+      account_id:       matched ? matched.id : null,
+      stage:            document.getElementById('f-stage').value,
+      product:          document.getElementById('f-product').value,
+      region:           document.getElementById('f-region').value,
+      value:            parseFloat(document.getElementById('f-value').value)||null,
+      close_date:       document.getElementById('f-date').value||null,
+      owner:            document.getElementById('f-owner').value.trim(),
+      units:            parseInt(document.getElementById('f-units').value)||null,
+      next_action:      document.getElementById('f-nextaction').value.trim()||null,
+      next_action_date: document.getElementById('f-nextdate').value||null,
+      notes:            document.getElementById('f-notes').value.trim()
     });
     closeDealModal();
     await loadAll();
   } catch(e) {
-    alert('Save failed. Ensure your Deals list has columns: Title, Company, Stage, Product, Region, Value, CloseDate, Owner, Units, NextAction, NextActionDate, Notes');
+    alert('Save failed: '+e.message);
     console.error(e);
   }
 }
@@ -1078,20 +1114,20 @@ async function saveAccount() {
   if (!name) { alert('Company name is required.'); return; }
   const prods = [...document.getElementById('a-products').selectedOptions].map(o=>o.value).join(';');
   try {
-    await spPost(LISTS.accounts, {
-      Title:            name,
-      Segment:          document.getElementById('a-segment').value,
-      Region:           document.getElementById('a-region').value,
-      Status:           document.getElementById('a-status').value,
-      Owner:            document.getElementById('a-owner').value.trim(),
-      Contact:          document.getElementById('a-contact').value.trim(),
-      FleetSize:        parseInt(document.getElementById('a-fleetsize').value)||null,
-      ProductsInterest: prods
+    await sbInsert('accounts', {
+      title:             name,
+      segment:           document.getElementById('a-segment').value,
+      region:            document.getElementById('a-region').value,
+      status:            document.getElementById('a-status').value,
+      owner:             document.getElementById('a-owner').value.trim(),
+      contact:           document.getElementById('a-contact').value.trim(),
+      fleet_size:        parseInt(document.getElementById('a-fleetsize').value)||null,
+      products_interest: prods
     });
     closeAccountModal();
     await loadAll();
   } catch(e) {
-    alert('Save failed. Ensure your Accounts list has columns: Title, Segment, Region, Status, Owner, Contact, FleetSize, ProductsInterest');
+    alert('Save failed: '+e.message);
     console.error(e);
   }
 }
@@ -1101,8 +1137,31 @@ function openDealModal()    { document.getElementById('deal-modal').classList.ad
 function closeDealModal()   { document.getElementById('deal-modal').classList.remove('open'); }
 function openAccountModal() { document.getElementById('acct-modal').classList.add('open'); }
 function closeAccountModal(){ document.getElementById('acct-modal').classList.remove('open'); }
+function openLogModal()     { rebuildDatalists(); document.getElementById('log-modal').classList.add('open'); }
+function closeLogModal()    { document.getElementById('log-modal').classList.remove('open'); }
 document.getElementById('deal-modal').addEventListener('click',e=>{if(e.target===e.currentTarget)closeDealModal();});
 document.getElementById('acct-modal').addEventListener('click',e=>{if(e.target===e.currentTarget)closeAccountModal();});
+document.getElementById('log-modal').addEventListener('click',e=>{if(e.target===e.currentTarget)closeLogModal();});
+
+async function saveActivity() {
+  const titleVal = document.getElementById('l-title').value.trim();
+  if (!titleVal) { alert('Description is required.'); return; }
+  const dealName = document.getElementById('l-deal').value.trim();
+  const matchedDeal = _deals.find(d=>(d.title||'').toLowerCase()===dealName.toLowerCase());
+  try {
+    await sbInsert('activity_log', {
+      title:         titleVal,
+      activity_type: document.getElementById('l-type').value,
+      related_deal:  dealName||null,
+      deal_id:       matchedDeal ? matchedDeal.id : null,
+      account_id:    matchedDeal ? matchedDeal.account_id : null,
+      notes:         document.getElementById('l-notes').value.trim()||null
+    });
+    closeLogModal();
+    ['l-title','l-notes','l-deal'].forEach(id=>document.getElementById(id).value='');
+    await loadAll();
+  } catch(e) { alert('Save failed: '+e.message); console.error(e); }
+}
 
 /* ── Tabs ─────────────────────────────────────────────────────── */
 function switchTab(el,name) {
