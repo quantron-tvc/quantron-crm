@@ -4,6 +4,7 @@
   "installCommand": null,
   "outputDirectory": ".",
   "rewrites": [
-    { "source": "/", "destination": "/quantron-crm-v2.html" }
+    { "source": "/", "destination": "/quantron-crm-v2.html" },
+    { "source": "/dashboard", "destination": "/dashboard.html" }
   ]
 }

@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quantron CRM – Data Dashboard</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #f5f4f1;
+      --surface:   #ffffff;
+      --border:    #e2e0da;
+      --text:      #1a1916;
+      --muted:     #888780;
+      --accent:    #0f6e56;
+      --accent-lt: #e6f4f0;
+      --blue:      #185fa5;
+      --blue-lt:   #e8f0fa;
+      --brown:     #854f0b;
+      --brown-lt:  #fdf0e2;
+      --red:       #b91c1c;
+      --red-lt:    #fef2f2;
+      --green-lt:  #f0faf7;
+      --mono:      'DM Mono', monospace;
+      --sans:      'DM Sans', sans-serif;
+    }
+
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    /* ── Header ─────────────────────────────────── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 32px;
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 15px;
+      letter-spacing: -0.02em;
+    }
+
+    .logo-q {
+      width: 28px; height: 28px;
+      background: var(--accent);
+      color: #fff;
+      border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px; font-weight: 700;
+    }
+
+    .logo-sub {
+      color: var(--muted);
+      font-weight: 400;
+      font-size: 13px;
+      margin-left: 4px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .badge-ts {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .btn-refresh {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-refresh:hover { background: #0c5c46; }
+    .btn-refresh:disabled { background: var(--muted); cursor: not-allowed; }
+
+    .spin { display: inline-block; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Main ────────────────────────────────────── */
+    main {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 28px 32px 60px;
+    }
+
+    /* ── Stat chips ──────────────────────────────── */
+    .stats {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+
+    .stat-chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 20px;
+      min-width: 160px;
+      cursor: pointer;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .stat-chip:hover, .stat-chip.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-lt);
+    }
+    .stat-chip.active { background: var(--accent-lt); }
+
+    .stat-label {
+      font-size: 11px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .stat-count {
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1;
+    }
+
+    /* ── Tab bar ─────────────────────────────────── */
+    .tab-bar {
+      display: flex;
+      gap: 2px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+
+    .tab {
+      padding: 10px 18px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--muted);
+      border: none;
+      background: none;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+      transition: color 0.15s;
+      font-family: var(--sans);
+    }
+    .tab:hover { color: var(--text); }
+    .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+    /* ── Table wrapper ───────────────────────────── */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+
+    .table-toolbar {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .table-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .row-count {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    .table-scroll {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    thead th {
+      background: #faf9f7;
+      padding: 9px 14px;
+      text-align: left;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+    }
+    thead th:hover { color: var(--text); }
+    thead th .sort-icon { margin-left: 4px; opacity: 0.4; }
+    thead th.sorted .sort-icon { opacity: 1; color: var(--accent); }
+
+    tbody tr {
+      border-bottom: 1px solid var(--border);
+      transition: background 0.1s;
+    }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: #faf9f7; }
+
+    td {
+      padding: 9px 14px;
+      vertical-align: middle;
+      color: var(--text);
+    }
+
+    .cell-mono {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .cell-truncate {
+      max-width: 260px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .cell-wrap {
+      max-width: 200px;
+    }
+
+    /* ── Pills ───────────────────────────────────── */
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 100px;
+      font-size: 11px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    /* Stage pills */
+    .pill-discovery  { background: #f0efed; color: #666560; }
+    .pill-qualified  { background: var(--blue-lt); color: var(--blue); }
+    .pill-proposal   { background: var(--accent-lt); color: var(--accent); }
+    .pill-negotiation{ background: var(--brown-lt); color: var(--brown); }
+    .pill-closing    { background: #edf6e2; color: #3b6d11; }
+    .pill-won        { background: #d1fae5; color: #065f46; }
+    .pill-lost       { background: var(--red-lt); color: var(--red); }
+
+    /* Account status pills */
+    .pill-prospect   { background: var(--blue-lt); color: var(--blue); }
+    .pill-active     { background: var(--accent-lt); color: var(--accent); }
+    .pill-hot        { background: #fef3c7; color: #92400e; }
+    .pill-inactive   { background: #f4f4f5; color: #71717a; }
+
+    /* Activity type pills */
+    .pill-email      { background: var(--blue-lt); color: var(--blue); }
+    .pill-meeting    { background: var(--accent-lt); color: var(--accent); }
+    .pill-call       { background: var(--brown-lt); color: var(--brown); }
+    .pill-note       { background: #f4f4f5; color: #71717a; }
+
+    /* Product tag */
+    .product-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 500;
+      background: #f0efed;
+      color: #555450;
+      white-space: nowrap;
+    }
+
+    /* ── Empty / loading ─────────────────────────── */
+    .state-block {
+      padding: 60px 20px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .state-block .state-icon {
+      font-size: 28px;
+      margin-bottom: 12px;
+    }
+
+    /* ── Error banner ────────────────────────────── */
+    .error-banner {
+      background: var(--red-lt);
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-size: 13px;
+      color: var(--red);
+      margin-bottom: 20px;
+      display: none;
+    }
+    .error-banner.visible { display: block; }
+
+    /* Divider */
+    .divider {
+      width: 1px;
+      height: 16px;
+      background: var(--border);
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-q">Q</div>
+    Quantron
+    <span class="logo-sub">CRM Data Dashboard</span>
+  </div>
+  <div class="header-actions">
+    <span class="badge-ts" id="ts">–</span>
+    <div class="divider"></div>
+    <button class="btn-refresh" id="btnRefresh" onclick="loadAll()">
+      <span id="refreshIcon">↻</span> Refresh
+    </button>
+  </div>
+</header>
+
+<main>
+  <div class="error-banner" id="errBanner"></div>
+
+  <!-- Stat chips (act as tab selectors) -->
+  <div class="stats">
+    <div class="stat-chip active" id="chip-accounts" onclick="switchTab('accounts')">
+      <div class="stat-label">Accounts</div>
+      <div class="stat-count" id="count-accounts">–</div>
+    </div>
+    <div class="stat-chip" id="chip-deals" onclick="switchTab('deals')">
+      <div class="stat-label">Deals</div>
+      <div class="stat-count" id="count-deals">–</div>
+    </div>
+    <div class="stat-chip" id="chip-activity" onclick="switchTab('activity')">
+      <div class="stat-label">Activity Log</div>
+      <div class="stat-count" id="count-activity">–</div>
+    </div>
+  </div>
+
+  <!-- Tab bar -->
+  <div class="tab-bar">
+    <button class="tab active" id="tab-accounts" onclick="switchTab('accounts')">Accounts</button>
+    <button class="tab" id="tab-deals" onclick="switchTab('deals')">Deals</button>
+    <button class="tab" id="tab-activity" onclick="switchTab('activity')">Activity Log</button>
+  </div>
+
+  <!-- Table container -->
+  <div class="table-wrap">
+    <div class="table-toolbar">
+      <span class="table-title" id="tableTitle">Accounts</span>
+      <span class="row-count" id="tableRowCount"></span>
+    </div>
+    <div class="table-scroll">
+      <div id="tableContent">
+        <div class="state-block">
+          <div class="state-icon">⟳</div>
+          Loading data…
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+  const SB_URL = 'https://zhomsfsxmzuhhgunspop.supabase.co';
+  const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inpob21zZnN4bXp1aGhndW5zcG9wIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ4NzIzNzIsImV4cCI6MjA5MDQ0ODM3Mn0.04bMdpbm65wSLLGSaTj2DBmRSwcIAx20-O3sni-ntRQ';
+
+  let _accounts = [];
+  let _deals = [];
+  let _activity = [];
+  let _activeTab = 'accounts';
+  let _sortCol = null;
+  let _sortAsc = true;
+
+  // ── Supabase fetch helper ──────────────────────────────
+  async function sbFetch(table, params = '') {
+    const res = await fetch(`${SB_URL}/rest/v1/${table}?select=*${params}&limit=1000`, {
+      headers: {
+        'apikey': SB_KEY,
+        'Authorization': `Bearer ${SB_KEY}`,
+        'Content-Type': 'application/json'
+      }
+    });
+    if (!res.ok) throw new Error(`${table}: HTTP ${res.status}`);
+    return res.json();
+  }
+
+  // ── Load all ───────────────────────────────────────────
+  async function loadAll() {
+    const btn = document.getElementById('btnRefresh');
+    const icon = document.getElementById('refreshIcon');
+    btn.disabled = true;
+    icon.classList.add('spin');
+    hideError();
+
+    try {
+      const [accounts, deals, activity] = await Promise.all([
+        sbFetch('accounts', '&order=title.asc'),
+        sbFetch('deals', '&order=created_at.desc'),
+        sbFetch('activity_log', '&order=created_at.desc')
+      ]);
+
+      _accounts = accounts;
+      _deals = deals;
+      _activity = activity;
+
+      document.getElementById('count-accounts').textContent = accounts.length;
+      document.getElementById('count-deals').textContent = deals.length;
+      document.getElementById('count-activity').textContent = activity.length;
+
+      const now = new Date();
+      document.getElementById('ts').textContent =
+        'Updated ' + now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+      renderActiveTab();
+    } catch (e) {
+      showError('Failed to load data: ' + e.message);
+    } finally {
+      btn.disabled = false;
+      icon.classList.remove('spin');
+    }
+  }
+
+  // ── Tab switching ──────────────────────────────────────
+  function switchTab(tab) {
+    _activeTab = tab;
+    _sortCol = null;
+    _sortAsc = true;
+    ['accounts', 'deals', 'activity'].forEach(t => {
+      document.getElementById('tab-' + t).classList.toggle('active', t === tab);
+      document.getElementById('chip-' + t).classList.toggle('active', t === tab);
+    });
+    renderActiveTab();
+  }
+
+  function renderActiveTab() {
+    if (_activeTab === 'accounts') renderAccounts(_accounts);
+    else if (_activeTab === 'deals') renderDeals(_deals);
+    else renderActivity(_activity);
+  }
+
+  // ── Sort helper ────────────────────────────────────────
+  function sortData(data, col) {
+    if (_sortCol === col) {
+      _sortAsc = !_sortAsc;
+    } else {
+      _sortCol = col;
+      _sortAsc = true;
+    }
+    return [...data].sort((a, b) => {
+      let va = a[col], vb = b[col];
+      if (va == null) va = '';
+      if (vb == null) vb = '';
+      if (typeof va === 'number') return _sortAsc ? va - vb : vb - va;
+      return _sortAsc
+        ? String(va).localeCompare(String(vb))
+        : String(vb).localeCompare(String(va));
+    });
+  }
+
+  function sortIcon(col) {
+    if (_sortCol !== col) return '<span class="sort-icon">↕</span>';
+    return `<span class="sort-icon">${_sortAsc ? '↑' : '↓'}</span>`;
+  }
+
+  function thClass(col) {
+    return _sortCol === col ? 'sorted' : '';
+  }
+
+  // ── Pill helpers ───────────────────────────────────────
+  function stagePill(s) {
+    if (!s) return '–';
+    const cls = 'pill-' + s.toLowerCase().replace(/\s+/g, '');
+    return `<span class="pill ${cls}">${s}</span>`;
+  }
+
+  function statusPill(s) {
+    if (!s) return '–';
+    const cls = 'pill-' + s.toLowerCase();
+    return `<span class="pill ${cls}">${s}</span>`;
+  }
+
+  function activityPill(s) {
+    if (!s) return '–';
+    const cls = 'pill-' + s.toLowerCase();
+    return `<span class="pill ${cls}">${s}</span>`;
+  }
+
+  function fmtDate(d) {
+    if (!d) return '–';
+    return new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  function fmtCurrency(v) {
+    if (v == null) return '–';
+    return '€' + Number(v).toLocaleString('de-DE');
+  }
+
+  function trunc(str, n = 80) {
+    if (!str) return '–';
+    return str.length > n ? str.slice(0, n) + '…' : str;
+  }
+
+  function shortId(id) {
+    if (!id) return '–';
+    return id.slice(0, 8) + '…';
+  }
+
+  function setTable(title, count, html) {
+    document.getElementById('tableTitle').textContent = title;
+    document.getElementById('tableRowCount').textContent = count + ' rows';
+    document.getElementById('tableContent').innerHTML = html;
+  }
+
+  // ── Render: Accounts ───────────────────────────────────
+  function renderAccounts(data) {
+    if (!data.length) { setTable('Accounts', 0, emptyState()); return; }
+
+    const cols = [
+      { key: 'id',               label: 'ID' },
+      { key: 'title',            label: 'Company' },
+      { key: 'segment',          label: 'Segment' },
+      { key: 'region',           label: 'Region' },
+      { key: 'status',           label: 'Status' },
+      { key: 'owner',            label: 'Owner' },
+      { key: 'contact',          label: 'Contact' },
+      { key: 'products_interest',label: 'Products Interest' },
+      { key: 'fleet_size',       label: 'Fleet' },
+    ];
+
+    const thead = `<thead><tr>${cols.map(c =>
+      `<th class="${thClass(c.key)}" onclick="onSort('accounts','${c.key}')">${c.label}${sortIcon(c.key)}</th>`
+    ).join('')}</tr></thead>`;
+
+    const rows = data.map(r => `<tr>
+      <td class="cell-mono" title="${r.id}">${shortId(r.id)}</td>
+      <td><strong>${r.title || '–'}</strong></td>
+      <td>${r.segment || '–'}</td>
+      <td class="cell-truncate" title="${r.region || ''}">${r.region || '–'}</td>
+      <td>${statusPill(r.status)}</td>
+      <td>${r.owner || '–'}</td>
+      <td class="cell-truncate" title="${r.contact || ''}">${r.contact || '–'}</td>
+      <td class="cell-truncate" title="${(r.products_interest||'').replace(/;/g,', ')}">${(r.products_interest||'–').replace(/;/g,' · ')}</td>
+      <td style="text-align:right;font-family:var(--mono)">${r.fleet_size != null ? r.fleet_size : '–'}</td>
+    </tr>`).join('');
+
+    setTable('Accounts', data.length,
+      `<table>${thead}<tbody>${rows}</tbody></table>`);
+  }
+
+  // ── Render: Deals ──────────────────────────────────────
+  function renderDeals(data) {
+    if (!data.length) { setTable('Deals', 0, emptyState()); return; }
+
+    const cols = [
+      { key: 'id',              label: 'ID' },
+      { key: 'title',           label: 'Deal' },
+      { key: 'company',         label: 'Company' },
+      { key: 'stage',           label: 'Stage' },
+      { key: 'product',         label: 'Product' },
+      { key: 'region',          label: 'Region' },
+      { key: 'value',           label: 'Value' },
+      { key: 'close_date',      label: 'Close Date' },
+      { key: 'owner',           label: 'Owner' },
+      { key: 'units',           label: 'Units' },
+      { key: 'next_action',     label: 'Next Action' },
+      { key: 'next_action_date',label: 'Action Date' },
+    ];
+
+    const thead = `<thead><tr>${cols.map(c =>
+      `<th class="${thClass(c.key)}" onclick="onSort('deals','${c.key}')">${c.label}${sortIcon(c.key)}</th>`
+    ).join('')}</tr></thead>`;
+
+    const rows = data.map(r => `<tr>
+      <td class="cell-mono" title="${r.id}">${shortId(r.id)}</td>
+      <td class="cell-truncate" title="${r.title||''}"><strong>${r.title||'–'}</strong></td>
+      <td>${r.company||'–'}</td>
+      <td>${stagePill(r.stage)}</td>
+      <td class="cell-truncate" title="${r.product||''}">${r.product ? `<span class="product-tag">${r.product}</span>` : '–'}</td>
+      <td class="cell-truncate" title="${r.region||''}">${r.region||'–'}</td>
+      <td style="text-align:right;font-family:var(--mono);font-weight:500">${fmtCurrency(r.value)}</td>
+      <td class="cell-mono">${fmtDate(r.close_date)}</td>
+      <td>${r.owner||'–'}</td>
+      <td style="text-align:right;font-family:var(--mono)">${r.units != null ? r.units : '–'}</td>
+      <td class="cell-truncate" title="${r.next_action||''}">${r.next_action||'–'}</td>
+      <td class="cell-mono">${fmtDate(r.next_action_date)}</td>
+    </tr>`).join('');
+
+    setTable('Deals', data.length,
+      `<table>${thead}<tbody>${rows}</tbody></table>`);
+  }
+
+  // ── Render: Activity Log ───────────────────────────────
+  function renderActivity(data) {
+    if (!data.length) { setTable('Activity Log', 0, emptyState()); return; }
+
+    const cols = [
+      { key: 'id',            label: 'ID' },
+      { key: 'title',         label: 'Activity' },
+      { key: 'activity_type', label: 'Type' },
+      { key: 'related_deal',  label: 'Related Deal' },
+      { key: 'notes',         label: 'Notes' },
+      { key: 'created_at',    label: 'Date' },
+    ];
+
+    const thead = `<thead><tr>${cols.map(c =>
+      `<th class="${thClass(c.key)}" onclick="onSort('activity','${c.key}')">${c.label}${sortIcon(c.key)}</th>`
+    ).join('')}</tr></thead>`;
+
+    const rows = data.map(r => `<tr>
+      <td class="cell-mono" title="${r.id}">${shortId(r.id)}</td>
+      <td class="cell-truncate" title="${r.title||''}">${r.title||'–'}</td>
+      <td>${activityPill(r.activity_type)}</td>
+      <td class="cell-truncate" title="${r.related_deal||''}">${r.related_deal||'–'}</td>
+      <td class="cell-truncate" title="${r.notes||''}">${trunc(r.notes)}</td>
+      <td class="cell-mono">${fmtDate(r.created_at)}</td>
+    </tr>`).join('');
+
+    setTable('Activity Log', data.length,
+      `<table>${thead}<tbody>${rows}</tbody></table>`);
+  }
+
+  // ── Sort handler ───────────────────────────────────────
+  function onSort(tab, col) {
+    if (tab === 'accounts') {
+      _accounts = sortData(_accounts, col);
+      renderAccounts(_accounts);
+    } else if (tab === 'deals') {
+      _deals = sortData(_deals, col);
+      renderDeals(_deals);
+    } else {
+      _activity = sortData(_activity, col);
+      renderActivity(_activity);
+    }
+  }
+
+  // ── Helpers ────────────────────────────────────────────
+  function emptyState() {
+    return `<div class="state-block">
+      <div class="state-icon">○</div>
+      No records found
+    </div>`;
+  }
+
+  function showError(msg) {
+    const el = document.getElementById('errBanner');
+    el.textContent = msg;
+    el.classList.add('visible');
+  }
+
+  function hideError() {
+    document.getElementById('errBanner').classList.remove('visible');
+  }
+
+  // ── Boot ───────────────────────────────────────────────
+  loadAll();
+</script>
+
+</body>
+</html>
